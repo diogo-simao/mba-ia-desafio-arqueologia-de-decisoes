@@ -1,0 +1,69 @@
+@startuml horalis-c3
+!include <C4/C4_Component>
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+title Horalis - C3 - Componentes da aplicação (estado atual)
+
+Container(nginx, "Servidor web", "nginx 1.27", "Repassa painel e API")
+
+Container_Boundary(app, "Aplicação (PHP-FPM 8.2, Laravel 10)") {
+    Component(auth, "Autenticação", "Sessão e Laravel Sanctum", "Equipe por sessão, paciente por token")
+    Component(tenant_mw, "IdentificarTenant", "Middleware", "Define a clínica do usuário autenticado")
+    Component(painel, "Controllers do painel", "Laravel e Blade", "Agenda, agendamentos, pacientes, anexos, profissionais e lista de espera")
+    Component(api, "Controllers da API v1", "Laravel, JSON", "Token, horários e agendamentos do paciente")
+    Component(disp, "Disponibilidade", "Classe de domínio", "Horários livres, conflitos, bloqueios e feriados")
+    Component(anexos, "ArmazenamentoAnexos", "Laravel Storage", "Grava anexos e gera URL de 10 minutos")
+    Component(hash, "HashCpf", "HMAC-SHA256", "Valor de busca do CPF")
+    Component(eventos, "AgendamentoStatusAlterado", "Evento e listeners síncronos", "Registra a mudança no log e marca a lista de espera")
+    Component(models, "Models", "Eloquent, BelongsToTenant", "Filtram por tenant_id e criptografam CPF e notas clínicas")
+    Component(contexto, "TenantContext", "Singleton", "Guarda a clínica da requisição")
+    Component(erros, "Handler", "Laravel e SDK do Sentry", "Reporta exceções não tratadas")
+}
+
+Container_Boundary(segundo_plano, "Scheduler e worker (mesmo código, outros processos)") {
+    Component(enfileirar, "EnfileirarLembretes", "Comando, no scheduler", "Seleciona os agendamentos no fuso de cada clínica")
+    Component(job, "EnviarLembreteAgendamento", "Job, no worker", "Confere o agendamento e monta a mensagem")
+    Component(canais, "CanalComFallback", "CanalLembrete, no worker", "Tenta WhatsApp e depois SMS")
+}
+
+ContainerDb(postgres, "Banco de dados", "PostgreSQL 16", "")
+ContainerDb(redis, "Redis", "Redis 7.2", "")
+ContainerDb(s3, "Armazenamento de anexos", "S3", "")
+System_Ext(whatsapp, "WhatsApp Cloud API (Meta)", "")
+System_Ext(twilio, "Twilio", "")
+System_Ext(sentry, "Sentry", "")
+
+Rel(nginx, auth, "Painel e API", "FastCGI")
+Rel(nginx, api, "Login do app, ainda sem token", "FastCGI")
+Rel(api, contexto, "Define a clínica no login, pelo slug", "Chamada PHP")
+Rel(auth, tenant_mw, "Usuário ou paciente autenticado", "Chamada PHP")
+Rel(tenant_mw, contexto, "Define a clínica", "Chamada PHP")
+Rel(tenant_mw, painel, "Rotas web", "Chamada PHP")
+Rel(tenant_mw, api, "Rotas /api/v1", "Chamada PHP")
+Rel(auth, redis, "Sessão do painel", "RESP")
+Rel(painel, disp, "Confere bloqueio e conflito", "Chamada PHP")
+Rel(api, disp, "Horários livres e conflito", "Chamada PHP")
+Rel(painel, anexos, "Envio e download", "Chamada PHP")
+Rel(painel, hash, "Busca por CPF", "Chamada PHP")
+Rel(painel, models, "Lê e grava", "Eloquent")
+Rel(api, models, "Lê e grava", "Eloquent")
+Rel(disp, models, "Consulta a agenda", "Eloquent")
+Rel(models, contexto, "Lê a clínica atual", "Chamada PHP")
+Rel(models, hash, "Atualiza cpf_hash", "Chamada PHP")
+Rel(models, eventos, "Dispara na troca de status", "Evento do Laravel")
+Rel(eventos, models, "Marca a lista de espera", "Eloquent")
+Rel(anexos, s3, "Grava e assina URLs", "HTTPS, API S3")
+Rel(models, postgres, "Consulta e grava", "SQL sobre TCP")
+Rel(erros, sentry, "Envia exceções", "HTTPS")
+
+Rel(enfileirar, models, "Busca agendamentos", "Eloquent")
+Rel(enfileirar, redis, "Trava e enfileira", "RESP")
+Rel(redis, job, "Entrega o job", "RESP")
+Rel(job, models, "Lê e grava o envio", "Eloquent")
+Rel(job, canais, "Envia a mensagem", "Chamada PHP")
+Rel(canais, whatsapp, "Canal principal", "HTTPS, JSON")
+Rel(canais, twilio, "Reserva", "HTTPS, formulário")
+
+@enduml

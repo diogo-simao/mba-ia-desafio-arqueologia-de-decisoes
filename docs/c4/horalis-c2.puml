@@ -1,0 +1,51 @@
+@startuml horalis-c2
+!include <C4/C4_Container>
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+title Horalis - C2 - Containers (estado atual)
+
+Person(equipe, "Equipe da clínica", "Recepção, administração e profissionais, pelo navegador")
+Person(paciente, "Paciente", "Usa o app e recebe lembretes")
+System_Ext(app_paciente, "App do paciente", "Aplicativo móvel, fora deste repositório")
+
+System_Boundary(horalis, "Horalis") {
+    Container(nginx, "Servidor web", "nginx 1.27", "Recebe as requisições e entrega os arquivos estáticos")
+    Container(app, "Aplicação", "PHP-FPM 8.2, Laravel 10", "Painel em Blade e API /api/v1")
+    Container(scheduler, "Scheduler", "PHP 8.2, schedule:work", "Enfileira os lembretes a cada 10 minutos")
+    Container(worker, "Worker", "PHP 8.2, queue:work", "Processa as filas e envia os lembretes")
+    ContainerDb(postgres, "Banco de dados", "PostgreSQL 16", "Dados de todas as clínicas, separados por tenant_id")
+    ContainerDb(redis, "Redis", "Redis 7.2", "Filas, sessões, cache e travas")
+    ContainerDb(s3, "Armazenamento de anexos", "S3 (s3mock no desenvolvimento)", "Exames e documentos dos agendamentos")
+}
+
+System_Ext(whatsapp, "WhatsApp Cloud API (Meta)", "Canal principal")
+System_Ext(twilio, "Twilio", "SMS de reserva")
+System_Ext(sentry, "Sentry", "Monitoramento de erros")
+
+Rel(equipe, nginx, "Usa o painel", "HTTPS")
+Rel(paciente, app_paciente, "Usa", "Toque na tela")
+Rel(app_paciente, nginx, "Chama a API v1", "HTTPS, JSON")
+Rel(equipe, s3, "Baixa anexos por URL temporária", "HTTPS")
+
+Rel(nginx, app, "Repassa as requisições", "FastCGI, porta 9000")
+Rel(app, postgres, "Lê e grava", "SQL sobre TCP, porta 5432")
+Rel(app, redis, "Sessões e cache", "RESP sobre TCP, porta 6379")
+Rel(app, s3, "Grava anexos", "HTTPS, API S3")
+
+Rel(scheduler, postgres, "Busca os agendamentos das próximas 24 h", "SQL sobre TCP, porta 5432")
+Rel(scheduler, redis, "Trava e enfileira os jobs", "RESP sobre TCP, porta 6379")
+Rel(worker, redis, "Consome os jobs", "RESP sobre TCP, porta 6379")
+Rel(worker, postgres, "Lê o agendamento e grava o envio", "SQL sobre TCP, porta 5432")
+Rel(worker, whatsapp, "Envia o lembrete", "HTTPS, JSON")
+Rel(worker, twilio, "Envia o SMS de reserva", "HTTPS, formulário")
+
+Rel(app, sentry, "Envia erros", "HTTPS")
+Rel(worker, sentry, "Envia erros", "HTTPS")
+Rel(scheduler, sentry, "Envia erros", "HTTPS")
+
+Rel(whatsapp, paciente, "Entrega o lembrete", "WhatsApp")
+Rel(twilio, paciente, "Entrega o lembrete", "SMS")
+
+@enduml
